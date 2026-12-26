@@ -270,7 +270,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let button = |f: &mut Flow, label: &str, detail: String, (act, alt): (Act, Act), draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
@@ -279,10 +279,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.alt = alt;
                     s.detail = detail;
                 }
             };
+            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| button(f, label, detail, (act, Act::Open(What::Menu(Menu::Bar))), draw);
+            // EarTrumpet replaces the volume controls: the speaker is a button of its own then.
+            let mixer = st.tray.iter().position(|i| i.pin_key.starts_with("app:eartrumpet:") || i.tip.starts_with("EarTrumpet"));
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
@@ -301,8 +304,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(7.0);
                 }
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                if mixer.is_none() {
+                    f.gap(8.0);
+                    f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                }
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
@@ -310,6 +315,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            if let Some(i) = mixer {
+                button(f, "EarTrumpet", percent(st.sound.volume), (Act::Tray(i), Act::TrayMenu(i)), &mut |f| {
+                    f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);

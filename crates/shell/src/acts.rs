@@ -503,6 +503,7 @@ impl App {
             if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
             }
+            crate::win::tray_clicked((left + right) / 2);
             tray::click(&t, c, x, y, RECT { left, top, right, bottom });
         }
     }
