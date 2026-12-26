@@ -759,6 +759,14 @@ pub fn place_widget(x: Option<i32>, open: bool) {
         }
     }
 }
+/// EarTrumpet opens in the corner of the screen. widbar-smooth moves it above the icon, so say where that is.
+pub fn tray_clicked(x: i32) {
+    unsafe {
+        if let Ok(h) = FindWindowW(WIDGET, None) {
+            let _ = SetPropW(h, w!("click"), Some(HANDLE((x + 0x10000) as isize as _)));
+        }
+    }
+}
 /// Whether an instance is running and has come far enough to be spoken to.
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }

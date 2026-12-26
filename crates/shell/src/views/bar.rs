@@ -454,12 +454,16 @@ pub fn device_color(percent: u8, c: &Palette) -> Color {
 }
 
 /// The symbols that open the quick settings, from left to right.
+/// EarTrumpet replaces the volume controls: the speaker is a button of its own then. Which tray icon it is.
+fn mixer(st: &State) -> Option<usize> {
+    st.tray.iter().position(|i| i.pin_key.starts_with("app:eartrumpet:") || i.tip.starts_with("EarTrumpet")).filter(|_| st.cfg.status.shows(Symbol::Sound))
+}
 fn symbols(st: &State) -> Vec<Symbol> {
     let all = [
         (Symbol::Microphone, !st.in_use.microphone.is_empty()),
         (Symbol::Camera, !st.in_use.camera.is_empty()),
         (Symbol::Network, true),
-        (Symbol::Sound, true),
+        (Symbol::Sound, mixer(st).is_none()),
         (Symbol::Battery, st.battery.is_some()),
     ];
     all.into_iter().filter(|(s, there)| *there && st.cfg.status.shows(*s)).map(|(s, _)| s).collect()
@@ -631,7 +635,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let button = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, (act, alt): (Act, Act), draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
                 let side = if f.down { 7.0 } else { 9.0 };
@@ -641,11 +645,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let r = f.since(from, 4.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.alt = alt;
                     s.detail = detail;
                     s.tip = tip;
                 }
             };
+            let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| button(f, label, detail, tip, (act, Act::Open(What::Menu(Menu::Bar))), draw);
             if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
@@ -705,6 +710,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             _ => {}
                         }
                     }
+                });
+            }
+            if let Some(i) = mixer(st) {
+                button(f, "EarTrumpet", percent(st.sound.volume), Some(st.tray[i].tip.clone()), (Act::Tray(i), Act::TrayMenu(i)), &mut |f| {
+                    f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 });
             }
             // All of a date in numbers is too long for an upright bar.
