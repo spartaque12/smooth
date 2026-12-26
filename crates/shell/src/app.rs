@@ -430,6 +430,9 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        if win::widget_changed() {
+            self.dirty |= topic::VIEW;
+        }
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);

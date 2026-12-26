@@ -6,7 +6,13 @@ use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
+use std::cell::Cell;
 use std::cmp::Ordering;
+
+thread_local! {
+    /// Room left of the clock for the window of widbar-smooth, in units of the interface. None without it.
+    pub static WIDGET: Cell<f32> = const { Cell::new(0.0) };
+}
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
@@ -19,6 +25,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let widget = Some(WIDGET.get()).filter(|w| *w > 0.0).map_or(0.0, |w| w + GAP);
+    for i in items.iter_mut().filter(|i| i.kind == Island::Status) {
+        i.w += widget;
+    }
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
@@ -57,13 +67,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = grow(&placed, i, if i == Island::Status { s.0 + widget } else { s.0 }, hold, ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
-    let place = |p: Placed<Island>| {
+    let place = |mut p: Placed<Island>| {
+        if p.kind == Island::Status {
+            p.x += widget;
+            p.w -= widget;
+        }
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
@@ -196,6 +210,22 @@ mod tests {
             assert_eq!((r.w, r.h), size);
             assert_eq!(r.cx(), button.cx());
             assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 10.0);
+        }
+    }
+    #[test]
+    fn a_widget_gets_room_left_of_the_clock() {
+        let sh = shared();
+        for grown in [None, Some((Island::Status, (384.0, 500.0)))] {
+            let (mut ctx, st) = screen(2048.0, 1152.0);
+            let before = islands(&st, &sh, &mut ctx, grown);
+            WIDGET.set(121.0);
+            let after = islands(&st, &sh, &mut ctx, grown);
+            WIDGET.set(0.0);
+            let at = after.iter().position(|i| i.0 == Island::Status).unwrap();
+            assert_eq!(after[at].1.w, before[at].1.w);
+            if at > 0 {
+                assert_eq!(after[at].1.x - after[at - 1].1.right(), 121.0 + 2.0 * GAP);
+            }
         }
     }
     #[test]

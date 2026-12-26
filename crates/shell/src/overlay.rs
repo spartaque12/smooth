@@ -321,6 +321,8 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let widget = (crate::win::widget_width() as f32 / self.scale).ceil();
+        layout::WIDGET.set(widget);
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
@@ -343,6 +345,8 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
+        let status = places.iter().find(|p| p.0 == Island::Status && !self.alone).map(|p| p.1.x - layout::GAP - widget);
+        crate::win::place_widget(status.map(|x| self.m.x + (x * self.scale).round() as i32), panel.is_some());
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
