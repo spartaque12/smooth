@@ -734,6 +734,31 @@ pub fn cancel_ime(h: isize) {
     }
 }
 
+/// What widbar-smooth shows beside the clock: it leaves the width in pixels at its window, and we leave the place.
+/// shortcut: one screen, let each have its own once there are more.
+const WIDGET: PCWSTR = w!("SmoothShowDesktop");
+pub fn widget_width() -> i32 {
+    unsafe { FindWindowW(WIDGET, None).map_or(0, |h| GetPropW(h, w!("width")).0 as i32) }.clamp(0, 600)
+}
+/// It wakes us when its width changes. Without an answer about the place it has just started.
+pub fn widget_changed() -> bool {
+    static LAST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    let new = unsafe { FindWindowW(WIDGET, None).is_ok_and(|h| GetPropW(h, w!("place")).is_invalid()) };
+    let width = widget_width();
+    LAST.swap(width, std::sync::atomic::Ordering::Relaxed) != width || new
+}
+/// It moves on the same spring as the bar, which is another one for an open panel. Without a place it has to hide. The offset tells the left edge of the screen from no answer.
+pub fn place_widget(x: Option<i32>, open: bool) {
+    let place = x.map_or(1, |x| x + 0x10000) as isize | (open as isize) << 32;
+    unsafe {
+        if let Ok(h) = FindWindowW(WIDGET, None) {
+            if GetPropW(h, w!("place")).0 as isize != place {
+                let _ = SetPropW(h, w!("place"), Some(HANDLE(place as _)));
+                let _ = PostMessageW(Some(h), WM_APP, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+}
 /// Whether an instance is running and has come far enough to be spoken to.
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }

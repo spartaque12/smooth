@@ -587,6 +587,7 @@ impl Overlay {
         let owner = |w: &What| grows_from(st, w).filter(|o| st.islands_on(self.m.id).any(|i| i == *o));
         let grown = panel.as_ref().and_then(|p| Some((owner(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let edge = self.edge;
+        layout::WIDGET.set((crate::win::widget_width() as f32 / self.scale).ceil());
         let mut places = arrange(st, &sh, &mut self.ctx, panel.as_ref(), grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if let Some(what @ What::Quick(Quick::Tray | Quick::Main)) = panel.as_ref().map(|p| &p.what) {
@@ -606,6 +607,8 @@ impl Overlay {
                 p.1 = edge.slide(p.1, (at - len / 2.0).clamp(0.0, (all - len).max(0.0)));
             }
         }
+        let widget = layout::widget(st).and_then(|w| Some(places.iter().find(|p| p.0 == Island::Status && !self.alone)?.1.x - layout::GAP - w));
+        crate::win::place_widget(widget.map(|x| self.m.x + (x * self.scale).round() as i32), panel.is_some());
         self.depth = layout::strip(st);
         if self.whole(st) {
             let (x, y) = edge.inward(-layout::sink(st));

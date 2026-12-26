@@ -6,7 +6,13 @@ use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Zone};
 use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
+use std::cell::Cell;
 use std::cmp::Ordering;
+
+thread_local! {
+    /// Room left of the clock for the window of widbar-smooth, in units of the interface. None without it.
+    pub static WIDGET: Cell<f32> = const { Cell::new(0.0) };
+}
 
 pub const GAP: f32 = 8.0;
 /// How far panels stay from the edges of the screen at least.
@@ -47,6 +53,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         _ => edge.turn(bar::size(st, sh, ctx, i)).0,
     };
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
+    let widget = widget(st).map_or(0.0, |w| w + GAP);
+    for i in items.iter_mut().filter(|i| i.kind == Island::Status) {
+        i.w += widget;
+    }
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // A panel that grows out of the pill brings it back while it is open.
@@ -88,9 +98,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
                 Ordering::Greater => 0.0,
             },
         };
-        placed = grow(&placed, i, s.0, hold, width, GAP, margin);
+        placed = grow(&placed, i, if i == Island::Status { s.0 + widget } else { s.0 }, hold, width, GAP, margin);
     }
-    let place = |p: Placed<Island>| {
+    let place = |mut p: Placed<Island>| {
+        if p.kind == Island::Status {
+            p.x += widget;
+            p.w -= widget;
+        }
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let deep = match grown {
             Some((i, s)) if i == p.kind => s.1,
@@ -109,6 +123,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         out.iter_mut().for_each(|p| p.1 = p.1.mirror(ctx.w));
     }
     out
+}
+/// The room it takes. shortcut: only on a bar that lies and goes from left to right, more when somebody needs it.
+pub fn widget(st: &State) -> Option<f32> {
+    Some(WIDGET.get()).filter(|w| *w > 0.0 && !st.cfg.bar.edge.upright() && !mirrored(st))
 }
 /// Whether the pill tells something next to an upright bar that has no place for it at rest.
 fn tells_beside(st: &State, monitor: isize) -> bool {
@@ -443,6 +461,22 @@ mod tests {
             assert_eq!((r.w, r.h), size);
             assert_eq!(r.cx(), button.cx());
             assert_eq!(r.bottom(), ctx.h - MARGIN - bar::PILL_H - 10.0);
+        }
+    }
+    #[test]
+    fn a_widget_gets_room_left_of_the_clock() {
+        let sh = shared();
+        for grown in [None, Some((Island::Status, (384.0, 500.0)))] {
+            let (mut ctx, st) = screen(2048.0, 1152.0);
+            let before = islands(&st, &sh, &mut ctx, grown);
+            WIDGET.set(121.0);
+            let after = islands(&st, &sh, &mut ctx, grown);
+            WIDGET.set(0.0);
+            let at = after.iter().position(|i| i.0 == Island::Status).unwrap();
+            assert_eq!(after[at].1.w, before[at].1.w);
+            if at > 0 {
+                assert_eq!(after[at].1.x - after[at - 1].1.right(), 121.0 + 2.0 * GAP);
+            }
         }
     }
     #[test]
