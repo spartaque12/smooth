@@ -208,6 +208,10 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
+The same window names the one that keeps the list of tasks (`TaskbandHWND`), which `ITaskbarList3` talks to. It names one of ours, which reads
+the progress (`WM_USER + 64` the value up to 65534, `WM_USER + 65` the state) and passes every request on. A program that asked for that
+window before Smooth started may keep Explorer's until it is started again.
+
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in

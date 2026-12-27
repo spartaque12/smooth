@@ -1345,6 +1345,7 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.st.work.clear();
         }
         self.reserve();
     }
@@ -1435,6 +1436,8 @@ impl App {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        // Its window may have been heard of before it is in the list.
+        st.work.retain(|h, _| wins::exists(*h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
@@ -1956,6 +1959,11 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+            }
+            tray::Event::Progress(h, p) => {
+                if self.st.worked(h, p) {
+                    self.dirty |= topic::APPS;
+                }
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();

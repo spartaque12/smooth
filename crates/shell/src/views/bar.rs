@@ -497,6 +497,20 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            if let Some(work) = st.work_of(t) {
+                let col = match work.kind {
+                    WorkKind::Busy => c.accent.alpha(0.5),
+                    WorkKind::Going => c.accent,
+                    WorkKind::Failed => c.bad,
+                    WorkKind::Paused => c.warn,
+                };
+                let all = rect(r.cx() - 12.0, r.y + 2.0, 24.0, 3.0);
+                let part = if work.kind == WorkKind::Busy { 1.0 } else { work.percent as f32 / 100.0 };
+                // Those declared later lie below.
+                for (key, w, col) in [("work", (all.w * part).max(all.h), col), ("way", all.w, c.track)] {
+                    ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(all.x, all.y, w, all.h), draw: Drawn::Dot(col), magnify: false });
+                }
+            }
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

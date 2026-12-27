@@ -14,6 +14,7 @@ use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use smooth_platform::tray::Progress;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -362,6 +363,8 @@ pub struct State {
     pub names: HashMap<String, String>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    /// What windows say on their taskbar buttons about how far along they are.
+    pub work: HashMap<isize, Work>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
@@ -453,6 +456,7 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
+            work: Default::default(),
             agents: None,
             tasks: vec![],
             order: vec![],
@@ -636,6 +640,35 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
+    /// Returns whether there is something new to show.
+    pub fn worked(&mut self, window: isize, p: Progress) -> bool {
+        let old = self.work.get(&window).copied();
+        let new = match (p, old) {
+            // Some programs clear with a zero instead of a state.
+            (Progress::Percent(0), None) => None,
+            (Progress::Percent(n), Some(Work { kind: kind @ (WorkKind::Failed | WorkKind::Paused), .. })) => Some(Work { kind, percent: n }),
+            (Progress::Percent(n), _) => Some(Work { kind: WorkKind::Going, percent: n }),
+            (Progress::State(s), _) => {
+                let kind = match s {
+                    1 => Some(WorkKind::Busy),
+                    2 => Some(WorkKind::Going),
+                    4 => Some(WorkKind::Failed),
+                    8 => Some(WorkKind::Paused),
+                    _ => None,
+                };
+                kind.map(|kind| Work { kind, percent: old.map_or(0, |w| w.percent) })
+            }
+        };
+        match new {
+            Some(w) => self.work.insert(window, w),
+            None => self.work.remove(&window),
+        };
+        new != old
+    }
+    /// That of the first window of an app that has something to say.
+    pub fn work_of(&self, t: &Task) -> Option<Work> {
+        t.windows.iter().find_map(|w| self.work.get(w)).copied()
+    }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
@@ -661,9 +694,40 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Work {
+    pub kind: WorkKind,
+    pub percent: u8,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WorkKind {
+    /// It cannot say how long it will take.
+    Busy,
+    Going,
+    Failed,
+    Paused,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn work_goes_on_stops_and_ends() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let t = Task { id: "a".into(), windows: vec![6, 7], pinned: true };
+        let work = |kind, percent| Some(Work { kind, percent });
+        assert!(!st.worked(7, Progress::Percent(0)), "nothing has begun");
+        assert!(st.worked(7, Progress::State(1)));
+        assert_eq!(st.work_of(&t), work(WorkKind::Busy, 0));
+        assert!(st.worked(7, Progress::Percent(40)));
+        assert_eq!(st.work_of(&t), work(WorkKind::Going, 40), "a number ends the waiting");
+        assert!(!st.worked(7, Progress::Percent(40)), "nothing to redraw");
+        st.worked(7, Progress::State(8));
+        st.worked(7, Progress::Percent(41));
+        assert_eq!(st.work_of(&t), work(WorkKind::Paused, 41), "a number does not wake it");
+        assert!(st.worked(7, Progress::State(0)));
+        assert_eq!(st.work_of(&t), None);
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });

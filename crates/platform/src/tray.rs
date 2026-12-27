@@ -71,6 +71,25 @@ pub enum Event {
         title: String,
         body: String,
     },
+    /// A program shows on its taskbar button how far along something is.
+    Progress(isize, Progress),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Progress {
+    Percent(u8),
+    /// One of the `TBPF_` flags.
+    State(i32),
+}
+/// `ITaskbarList3::SetProgressValue` and `SetProgressState`, as they reach the window that keeps the list of tasks.
+/// Not documented; seen on build 26200.
+fn progress(m: u32, l: isize) -> Option<Progress> {
+    const VALUE: u32 = WM_USER + 64;
+    const STATE: u32 = WM_USER + 65;
+    match m {
+        VALUE => Some(Progress::Percent((l.clamp(0, 65534) * 100 / 65534) as u8)),
+        STATE => Some(Progress::State(l as i32)),
+        _ => None,
+    }
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
@@ -260,6 +279,9 @@ struct Host {
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// Our stand-in for Explorer's list of tasks, and Explorer's own.
+static TASKS: AtomicIsize = AtomicIsize::new(0);
+static REAL_TASKS: AtomicIsize = AtomicIsize::new(0);
 
 fn explorer() -> Option<HWND> {
     crate::taskbar::explorer_bars().into_iter().next()
@@ -274,6 +296,9 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         let _ = unsafe { PostMessageW(Some(h), m, w, l) };
         return LRESULT(0);
     }
+    pass(h, m, w, l)
+}
+fn pass(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let mut out = 0usize;
     unsafe {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
@@ -388,15 +413,34 @@ unsafe fn forward_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
 
 /// Programs look on the first taskbar for the window that keeps the list of tasks. Without it `ITaskbarList` refuses to
 /// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again.
+/// Programs get ours, which passes everything on.
 unsafe fn lend_tasks(h: HWND) -> isize {
     const NAME: PCWSTR = w!("TaskbandHWND");
     unsafe {
         let bar = explorer();
         let real = bar.map(|e| GetPropW(e, NAME)).unwrap_or_default();
-        if real != GetPropW(h, NAME) {
-            let _ = if real.is_invalid() { RemovePropW(h, NAME).map(|_| ()) } else { SetPropW(h, NAME, Some(real)) };
+        REAL_TASKS.store(real.0 as isize, Relaxed);
+        let ours = HANDLE(TASKS.load(Relaxed) as _);
+        let lent = if real.is_invalid() || ours.is_invalid() { real } else { ours };
+        if lent != GetPropW(h, NAME) {
+            let _ = if lent.is_invalid() { RemovePropW(h, NAME).map(|_| ()) } else { SetPropW(h, NAME, Some(lent)) };
         }
         bar.map_or(0, id)
+    }
+}
+
+unsafe extern "system" fn tasks_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m < WM_USER {
+        return unsafe { DefWindowProcW(h, m, w, l) };
+    }
+    if let Some(p) = progress(m, l.0) {
+        if let Some(post) = HOST.with_borrow(|host| host.as_ref().map(|host| host.post.clone())) {
+            post(Event::Progress(w.0 as isize, p));
+        }
+    }
+    match hwnd(REAL_TASKS.load(Relaxed)) {
+        real if real.is_invalid() => LRESULT(0),
+        real => pass(real, m, w, l),
     }
 }
 
@@ -496,6 +540,10 @@ pub fn start(post: Post<Event>) {
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
+        let wc = WNDCLASSW { lpfnWndProc: Some(tasks_proc), hInstance: hi.into(), lpszClassName: w!("SmoothTasks"), ..Default::default() };
+        RegisterClassW(&wc);
+        let tasks = CreateWindowExW(Default::default(), w!("SmoothTasks"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hi.into()), None).unwrap_or_default();
+        TASKS.store(id(tasks), Relaxed);
         let bar = lend_tasks(h);
         HOST.with_borrow_mut(|host| {
             if let Some(host) = host {
@@ -510,6 +558,8 @@ pub fn start(post: Post<Event>) {
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
         }
+        TASKS.store(0, Relaxed);
+        let _ = DestroyWindow(tasks);
         WINDOW.store(0, Relaxed);
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
@@ -700,6 +750,13 @@ mod tests {
         assert_eq!(pair(whereabouts(&ask(1, 0, 0, 5), &i)), Some((-300, 1030)));
         assert_eq!(whereabouts(&ask(1, 0, 0, 5)[..30], &i), None);
         assert_eq!(whereabouts(&[], &i), None);
+    }
+    #[test]
+    fn progress_is_read_from_the_wire() {
+        let value = |l| progress(WM_USER + 64, l);
+        assert_eq!([0, 16384, 32767, 65534, -5, 99999].map(value), [0, 25, 50, 100, 0, 100].map(|n| Some(Progress::Percent(n))));
+        assert_eq!(progress(WM_USER + 65, 4), Some(Progress::State(4)));
+        assert_eq!(progress(WM_USER + 50, 1), None, "another request of ITaskbarList");
     }
     #[test]
     fn rubbish_is_refused() {
