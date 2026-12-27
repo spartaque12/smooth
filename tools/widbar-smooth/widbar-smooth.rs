@@ -147,21 +147,29 @@ unsafe fn slide(h: H, corner: H, widget: H, wide: i32, high: i32, home: i32) {
     let clip = |l: i32, r: i32| { SetWindowRgn(h, CreateRectRgn(l, 0, r, high), 1); };
     let goal = || match GetPropW(corner, w("place").as_ptr()) as i32 { 0 | 1 => home, p => p - 0x10000 };
     let (mut x, mut v) = (goal() as f32, 0f32);
-    let was = AT.take();
+    let (was, mut opened) = (AT.take(), false);
     if let Some((from, _)) = was.filter(|_| IsWindowVisible(h) != 0) {
         x = from;
         let (began, mut last) = (Instant::now(), Instant::now());
+        // The bar is told at the same time, but what it does is seen this much later (measured). Without waiting we run ahead.
+        const BEHIND: u128 = 20;
+        let (mut target, mut news) = (x, None);
         while (x - goal() as f32).abs() > 0.5 || v.abs() > 20.0 {
             if began.elapsed().as_secs() >= 2 { break; }
-            if v == 0.0 { clip(0, home + wide); }
+            if !opened { clip(0, home + wide); opened = true; }
             DwmFlush();
             let open = GetPropW(corner, w("place").as_ptr()) >> 32 != 0;
             let (omega, zeta) = if open { (15.0, 0.78) } else { (19.0, 1.0) };
             let mut left = last.elapsed().as_secs_f32().min(0.05);
             last = Instant::now();
+            if goal() as f32 == target {
+                news = None;
+            } else if news.get_or_insert(last).elapsed().as_millis() >= BEHIND {
+                (target, news) = (goal() as f32, None);
+            }
             while left > 0.0 {
                 let dt = left.min(0.001);
-                v += (omega * omega * (goal() as f32 - x) - 2.0 * zeta * omega * v) * dt;
+                v += (omega * omega * (target - x) - 2.0 * zeta * omega * v) * dt;
                 x += v * dt;
                 left -= dt;
             }
@@ -170,7 +178,7 @@ unsafe fn slide(h: H, corner: H, widget: H, wide: i32, high: i32, home: i32) {
         x = goal() as f32;
     }
     put(x.round() as i32);
-    if v != 0.0 || was != Some((x, wide)) { clip(x as i32, x as i32 + wide); }
+    if opened || was != Some((x, wide)) { clip(x as i32, x as i32 + wide); }
     AT.set(Some((x, wide)));
 }
 unsafe fn tick(h: H) {
