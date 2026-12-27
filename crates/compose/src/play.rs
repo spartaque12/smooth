@@ -1,6 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
+use crate::glass::{fade, go, put, scale, single, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
@@ -49,6 +49,10 @@ impl Carrier {
         go(&self.visual, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
         scale(&self.visual, start(from.scale), 1.0, on, after)?;
         fade(&self.visual, start(0.0), 1.0, time, after)
+    }
+    /// Be exactly where it belongs. Now and then one side of the size stays where `enter` began.
+    pub fn settle(&self) -> Result<()> {
+        [(h!("Offset.X"), 0.0), (h!("Offset.Y"), 0.0), (h!("Scale.X"), 1.0), (h!("Scale.Y"), 1.0), (h!("Opacity"), 1.0)].into_iter().try_for_each(|(n, v)| put(&self.visual, n, v))
     }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {

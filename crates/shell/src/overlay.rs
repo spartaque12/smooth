@@ -22,6 +22,9 @@ use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 
+/// Longer than islands take to arrive, even at the slowest speed.
+const SETTLED: Duration = Duration::from_secs(2);
+
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -175,6 +178,8 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+    /// When the islands that came back have long arrived.
+    settle_at: Option<Instant>,
 }
 
 impl Overlay {
@@ -236,6 +241,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             hide_at: None,
+            settle_at: None,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -405,6 +411,7 @@ impl Overlay {
 
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+            self.settle_at = Some(Instant::now() + SETTLED);
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -766,6 +773,7 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        self.settle_at = Some(Instant::now() + SETTLED);
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
@@ -922,6 +930,13 @@ impl Overlay {
             win::visible(self.show, false);
         }
         soon(self.hide_at);
+        if self.settle_at.is_some_and(|t| now >= t) {
+            self.settle_at = None;
+            for (_, c) in self.carriers.iter().filter(|c| self.side.shows(c.0)) {
+                let _ = c.settle();
+            }
+        }
+        soon(self.settle_at);
         next
     }
     pub fn raise(&self) {
