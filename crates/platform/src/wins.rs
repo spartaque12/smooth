@@ -396,6 +396,45 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
+/// Explorer's Show desktop can raise its desktop window over an application without
+/// minimizing it. Keep those windows in the task list, but don't treat them as visible
+/// obstructions on monitors completely covered by the desktop.
+pub struct DesktopOcclusion {
+    bounds: RECT,
+    behind: std::collections::HashSet<isize>,
+}
+
+impl DesktopOcclusion {
+    pub fn hides(&self, h: isize, m: &crate::util::Monitor) -> bool {
+        self.hides_rect(h, RECT { left: m.x, top: m.y, right: m.x + m.w, bottom: m.y + m.h })
+    }
+
+    fn hides_rect(&self, h: isize, r: RECT) -> bool {
+        self.behind.contains(&h) && self.bounds.left <= r.left && self.bounds.top <= r.top && self.bounds.right >= r.right && self.bounds.bottom >= r.bottom
+    }
+}
+
+pub fn desktop_occlusion() -> Option<DesktopOcclusion> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    unsafe {
+        // Use the real shell window, not any unrelated window named Progman/WorkerW.
+        let desktop = GetShellWindow();
+        if desktop.is_invalid() || !IsWindowVisible(desktop).as_bool() || IsIconic(desktop).as_bool() || cloaked(desktop) {
+            return None;
+        }
+        let mut bounds = RECT::default();
+        GetWindowRect(desktop, &mut bounds).ok()?;
+        let mut all: Vec<HWND> = Vec::with_capacity(256);
+        EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize)).ok()?;
+        let at = all.iter().position(|&h| h == desktop)?;
+        let behind = all.into_iter().skip(at + 1).map(id).collect();
+        Some(DesktopOcclusion { bounds, behind })
+    }
+}
+
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
@@ -685,6 +724,17 @@ mod tests {
         for p in all {
             assert!(listed_game(&p.to_lowercase()), "{p}");
         }
+    }
+    #[test]
+    fn raised_desktop_only_occludes_windows_behind_it_on_covered_monitors() {
+        let primary = RECT { left: 0, top: 0, right: 3200, bottom: 2000 };
+        let other = RECT { left: 3200, top: 0, right: 5120, bottom: 1080 };
+        let desktop = DesktopOcclusion { bounds: primary, behind: [42].into_iter().collect() };
+        assert!(desktop.hides_rect(42, primary), "Win+D raised the desktop without minimizing the game");
+        assert!(!desktop.hides_rect(43, primary), "window above desktop is still visible");
+        assert!(!desktop.hides_rect(42, other), "different monitor is not fully covered");
+        let desktop = DesktopOcclusion { bounds: primary, behind: Default::default() };
+        assert!(!desktop.hides_rect(42, primary), "second Win+D brings the game back");
     }
     #[test]
     fn borderless_maximised_windows_are_not_full_screen() {
