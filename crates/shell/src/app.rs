@@ -46,6 +46,8 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    /// Something dragged is held over one place.
+    Held,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -173,6 +175,8 @@ pub struct App {
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
+    /// Something from another program is being dragged over the bar.
+    pub dragging: bool,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
@@ -293,6 +297,7 @@ impl App {
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
+            dragging: false,
             pointer: None,
             last: (0, 0),
             switch_cursor: None,
@@ -615,6 +620,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Held => self.held(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);

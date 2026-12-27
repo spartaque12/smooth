@@ -272,6 +272,9 @@ impl App {
     /// Tooltips, and pictures of an app's windows when pointing at it.
     fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
         self.hide_tip();
+        if self.dragging {
+            return;
+        }
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
@@ -1243,19 +1246,54 @@ impl App {
                         self.open_soft(What::Home, m, r);
                     }
                 }
+                self.dragging = true;
+                let was = self.hover;
+                self.point(n, Some((x, y)));
+                if self.hover != was {
+                    self.later(Tick::Held, 400);
+                }
                 self.cancel(Tick::Unhover);
             }
-            None => self.after(Tick::Unhover, 350),
+            None => {
+                self.point(n, None);
+                self.dragging = false;
+                self.cancel(Tick::Held);
+                self.after(Tick::Unhover, 350);
+            }
         }
     }
-    pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
+    /// What is being dragged was held over an app: bring its window forward, to drop it there.
+    /// With several windows, their pictures come first and it can be held over one of those.
+    pub fn held(&mut self) {
+        let Some((win, slot, Some(place))) = self.hover.filter(|_| self.dragging) else { return };
+        let Some(n) = self.index(win) else { return };
+        let Some((act, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+        let mon = self.screens[n].m.id;
+        let windows = match &act {
+            Act::Window(h) => vec![*h],
+            Act::App(id) => self.st.windows_on(id, mon).iter().map(|w| w.hwnd).collect(),
+            _ => return,
+        };
+        match (&windows[..], act) {
+            ([h], _) => {
+                if self.soft {
+                    self.close(false);
+                }
+                wins::activate(*h);
+            }
+            ([_, ..], Act::App(id)) if self.soft || self.shown.panel.is_none() => self.open_soft(What::Windows(id), mon, r),
+            _ => {}
+        }
+    }
+    pub fn dropped(&mut self, h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        self.dragged(h, None);
         if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             self.keep(StashKind::Text(t));
         }
-        self.after(Tick::Unhover, 1200);
+        self.later(Tick::Unhover, 1200);
     }
     /// Asked for by a screen reader.
     pub fn asked(&mut self, h: isize, id: usize, what: Ask) {
