@@ -3,6 +3,7 @@
 //! empty, see-through one. Our build of Smooth (smooth.patch) leaves a gap for it left of the clock and says where;
 //! with any other Smooth it goes to the right end of the bar. WidBar's config.json must have MonitorIndex 1 for the widget.
 //! It also puts an invisible show-desktop button into the bottom right corner, like the Windows taskbar has.
+//! Holding something dragged over it shows the desktop too, to drop it there.
 //! And it moves EarTrumpet's panel and menu from the corner of the screen to above the icon clicked in Smooth.
 //! Build: rustc -O -C target-feature=+crt-static widbar-smooth.rs
 //! shortcut: one primary monitor with Smooth's bar at the bottom, extend if either changes.
@@ -46,6 +47,7 @@ type H = *mut core::ffi::c_void;
     fn UnhookWinEvent(h: H) -> i32;
     fn SetProcessDpiAwarenessContext(c: isize) -> i32;
 }
+#[link(name = "ole32")] extern "system" { fn OleInitialize(r: H) -> i32; fn RegisterDragDrop(h: H, t: H) -> i32; }
 #[link(name = "dwmapi")] extern "system" { fn DwmFlush() -> i32; }
 #[link(name = "gdi32")] extern "system" { fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> H; }
 #[link(name = "kernel32")] extern "system" {
@@ -244,6 +246,36 @@ unsafe extern "system" fn corner_proc(h: H, m: u32, a: usize, l: isize) -> isize
         _ => DefWindowProcW(h, m, a, l),
     }
 }
+thread_local! { static HELD: Cell<Option<Instant>> = const { Cell::new(None) }; } // since when something is held over the corner
+/// The functions of IDropTarget, in its order. A point of two i32 is passed as one i64.
+#[repr(C)] struct Drop {
+    query: unsafe extern "system" fn(H, *const u128, *mut H) -> i32,
+    add: unsafe extern "system" fn(H) -> u32,
+    release: unsafe extern "system" fn(H) -> u32,
+    enter: unsafe extern "system" fn(H, H, u32, i64, *mut u32) -> i32,
+    over: unsafe extern "system" fn(H, u32, i64, *mut u32) -> i32,
+    leave: unsafe extern "system" fn(H) -> i32,
+    drop: unsafe extern "system" fn(H, H, u32, i64, *mut u32) -> i32,
+}
+unsafe extern "system" fn query(this: H, id: *const u128, out: *mut H) -> i32 {
+    const UNKNOWN: u128 = 0x46000000_000000C0_00000000_00000000;
+    let id = id.read_unaligned();
+    let ok = id == UNKNOWN || id == UNKNOWN | 0x122; // IDropTarget
+    *out = if ok { this } else { null_mut() };
+    if ok { 0 } else { 0x8000_4002u32 as i32 } // E_NOINTERFACE
+}
+unsafe extern "system" fn count(_: H) -> u32 { 1 } // it lives as long as the program
+unsafe extern "system" fn enter(_: H, _: H, _: u32, _: i64, effect: *mut u32) -> i32 { HELD.set(Some(Instant::now())); *effect = 0; 0 }
+unsafe extern "system" fn over(_: H, _: u32, _: i64, effect: *mut u32) -> i32 {
+    *effect = 0; // nothing can be dropped on the corner itself
+    // Once per visit; coming back to the corner brings the windows back.
+    if HELD.get().is_some_and(|t| t.elapsed().as_millis() >= 400) { HELD.set(None); toggle_desktop(); }
+    0
+}
+unsafe extern "system" fn leave(_: H) -> i32 { HELD.set(None); 0 }
+unsafe extern "system" fn dropped(_: H, _: H, _: u32, _: i64, effect: *mut u32) -> i32 { HELD.set(None); *effect = 0; 0 }
+static DROP: Drop = Drop { query, add: count, release: count, enter, over, leave, drop: dropped };
+static TARGET: &Drop = &DROP;
 fn main() { unsafe {
     SetProcessDpiAwarenessContext(-4);
     CreateMutexW(null_mut(), 0, w("widbar-smooth").as_ptr());
@@ -264,6 +296,8 @@ fn main() { unsafe {
     // LAYERED instead of NOREDIRECTIONBITMAP: almost no opacity cannot be seen, but still takes clicks, none would not.
     let k = CreateWindowExW(0x0808_0088, corner.as_ptr(), null(), 0x8000_0000, 0, 0, 1, 1, null_mut(), null_mut(), inst, null_mut());
     SetLayeredWindowAttributes(k, 0, 1, 2);
+    OleInitialize(null_mut());
+    RegisterDragDrop(k, &raw const TARGET as H);
     tick(h);
     let mut m: Msg = std::mem::zeroed();
     while GetMessageW(&mut m, null_mut(), 0, 0) > 0 { DispatchMessageW(&m); }
