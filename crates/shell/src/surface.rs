@@ -3,7 +3,7 @@
 use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::glass::{fade, go, go_v3, scale, zoom};
 use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
@@ -877,11 +877,14 @@ impl Page {
             let far = (edge.turn(l.sprite.r.center_point()).0 - at).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
-            let (offset, from) = if edge.upright() { (h!("Offset.X"), x) } else { (h!("Offset.Y"), y) };
-            go(&p.visual, offset, on.map(|_| from), 0.0, on, after)?;
+            go_v3(&p.visual, h!("Offset"), on.map(|_| Vector3 { X: x, Y: y, Z: 0.0 }), Vector3::default(), on, after)?;
             scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
         }
         Ok(())
+    }
+    /// Long after `emerge`: nothing may be left halfway.
+    pub fn settle(&self) -> Result<()> {
+        self.sprites.values().filter(|l| l.sprite.magnify).filter_map(|l| l.pic.as_ref()).try_for_each(|(_, p)| play::settle(&p.visual))
     }
     /// The mark lies on its side while Start is open.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
