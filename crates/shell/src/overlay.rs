@@ -559,8 +559,9 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now());
         }
     }
-    /// After the screen was off: nothing may be left halfway.
-    pub fn settle(&self) {
+    /// After the screen was off or has changed: nothing may be left halfway.
+    pub fn settle(&mut self) {
+        self.settle_at = Some(Instant::now() + SETTLED);
         for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten()) {
             let _ = s.glass.settle();
         }
@@ -940,6 +941,9 @@ impl Overlay {
             self.settle_at = None;
             for (_, c) in self.carriers.iter().filter(|c| self.side.shows(c.0)) {
                 let _ = c.settle();
+            }
+            for (_, s) in &self.bar {
+                let _ = s.page.settle();
             }
         }
         soon(self.settle_at);
