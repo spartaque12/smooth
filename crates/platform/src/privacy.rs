@@ -34,7 +34,7 @@ fn children(path: &str) -> Vec<String> {
     }
 }
 /// Returns Windows startup time as a file time.
-fn boot() -> u64 {
+pub fn boot() -> u64 {
     let now = unsafe { GetSystemTimeAsFileTime() };
     ((now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64).saturating_sub(unsafe { GetTickCount64() } * 10_000)
 }

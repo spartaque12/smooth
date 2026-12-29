@@ -25,6 +25,24 @@ pub struct At {
     pub y: f32,
 }
 
+/// Whether an entry of a menu is done at once, without a window or a panel that would want the keyboard.
+fn brings_nothing(a: &Act) -> bool {
+    matches!(
+        a,
+        Act::None
+            | Act::Pin(_)
+            | Act::Unpin(_)
+            | Act::StartPin(..)
+            | Act::ResetIcon(_)
+            | Act::HideApp(_)
+            | Act::CloseApp(_)
+            | Act::EndTask(_)
+            | Act::EndProcess(_)
+            | Act::Set(_)
+            | Act::RestartExplorer
+    )
+}
+
 impl App {
     pub fn show_desktop(&mut self) {
         self.close(false);
@@ -34,15 +52,20 @@ impl App {
     }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        let chosen = at.slot == Slot::Menu;
+        if chosen {
             self.close_menu();
         }
+        let done = chosen && brings_nothing(&a);
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                    // The keyboard goes back to the same window, only later.
+                    let before = self.before;
                     self.close(false);
+                    self.before = before;
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
@@ -229,7 +252,7 @@ impl App {
             }
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {
-                    if self.copy(&c.digits) {
+                    if self.copy_code(&c.digits) {
                         self.st.code = Some(Code { copied: true, until: Instant::now() + Duration::from_millis(1800), ..c });
                         self.dirty |= topic::PILL;
                     }
@@ -424,6 +447,9 @@ impl App {
                 }
             }),
         }
+        if done {
+            self.leave_menu();
+        }
     }
 
     fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
@@ -513,6 +539,9 @@ impl App {
             return true;
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
+    }
+    fn copy_code(&self, t: &str) -> bool {
+        self.run.hands_off || clipboard::write_secret(self.link_host(), t)
     }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;

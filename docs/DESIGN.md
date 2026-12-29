@@ -119,9 +119,10 @@ its idea of the held keys with the real one, since key releases disappear behind
 goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
 
 Windows opens its own Start when Win is released and no other key came in between, so a key without a meaning is slipped in. While some games
-run, even minimised, Windows takes no keys from other programs. That is tried out at every press of Win. If it fails, Windows never hears
-that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only Win on its own and Alt+Tab
-are taken, everything else stays with Windows.
+run, even minimised, Windows takes no keys from other programs. That is tried out when Win goes down in a game, and outside of one once Windows
+has refused a key, until it takes one again. Not at every press: other programs see that key too, and Telegram lost the next letter over it. If it
+fails, Windows never hears that Win is down, and what it would have done with Win+E and the like is done by the shell (`Key::Native`). In a game only
+Win on its own and Alt+Tab are taken, everything else stays with Windows.
 
 Not everything that changes the volume is a key. A gesture on the touchpad goes straight to Explorer, which shows its bubble. When that window
 appears and the volume changes at the same moment, the window is hidden and the pill speaks instead (`core/bubble.rs`). One without the other is
@@ -157,12 +158,14 @@ goes, and a screenshot that nobody took flies back into the pill.
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file
-   exists there is something to put back.
+   exists there is something to put back. The windows are made see-through as well, because Explorer shows them again now and then, and
+   they would flash before they are hidden again. A property on each window says so and what it was like before.
 2. The guard process waits for the main one to end, for whatever reason, and puts it back. It is started by an intermediate process that ends at once,
    so it does not belong to the process tree of the main one and “End process tree” does not reach it.
    If Explorer is down at that moment, the guard keeps trying for ten minutes.
 3. If both die, the next start (or `smooth --restore`) finds the file.
-4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again.
+4. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again. It is told to hide itself only if it does not already:
+   being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
@@ -225,10 +228,11 @@ titles and states, never for messages. `core/agents.rs` decides what they mean, 
 understand is the same as none.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
-`wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. That there is one shows in the size and
-the time of that file and its write-ahead log: asking Windows for the list takes several calls into another process for every notification in it, which with
-50 of them was all the work an idle Smooth did (`core/looks.rs`). If reading ever stops working, the icon of the app
-is shown instead.
+`wpndatabase.db`. Everything is read from there: it is opened read-only, with the SQLite that comes with Windows, and only when its size or time, or that
+of its write-ahead log, has changed (`core/looks.rs`). Windows tells when something is written to that folder, so in between there is only one look a minute, for
+those that run out. Asking Windows for the list has it write all of it anew, 280 MB each time with 30 notifications,
+which a program that looks for changes takes for one. So that is only done when reading stops working, once a minute at most, and not again until something other than the
+question itself has changed the file. Then the icon of the app is shown instead of the picture.
 
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
