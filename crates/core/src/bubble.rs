@@ -36,9 +36,9 @@ impl Bubble {
     }
 }
 
-/// Whether a window of that size at 100 % scaling has a slider in it and nothing else: the volume or the brightness.
-pub fn slider((w, h): (f32, f32)) -> bool {
-    (160.0..=220.0).contains(&w) && (55.0..=67.0).contains(&h)
+/// Whether a window of that size at 100 % scaling can be about the volume, which has a number next to its slider.
+pub fn volume_sized((w, h): (f32, f32)) -> bool {
+    (160.0..=245.0).contains(&w) && (55.0..=67.0).contains(&h)
 }
 
 /// Whether the window that has just opened, and that nobody can see yet, is about the brightness, so that the pill says it. A
@@ -47,12 +47,19 @@ pub fn slider((w, h): (f32, f32)) -> bool {
 pub fn brightness(told: Option<Duration>, taken: Option<Duration>, ends: bool, size: (f32, f32)) -> bool {
     let within = |t: Option<Duration>, d| t.is_some_and(|t| t <= d);
     // With a slider and nothing else. Of a key at one of the two ends nothing is heard, but the window is there.
-    within(told, TOGETHER) || slider(size) && (ends || within(taken, GOES_ON))
+    let slider = (160.0..=220.0).contains(&size.0) && (55.0..=67.0).contains(&size.1);
+    within(told, TOGETHER) || slider && (ends || within(taken, GOES_ON))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_volume_is_known_by_its_size() {
+        // As measured on Windows 11, build 26200.
+        assert!(volume_sized((233.6, 61.6)) && volume_sized((192.0, 61.0)));
+        assert!(!volume_sized((260.0, 61.0)), "flight mode");
+    }
     #[test]
     fn only_the_brightness_stays_unseen() {
         let (slider, other) = ((192.0, 61.0), (260.0, 61.0));

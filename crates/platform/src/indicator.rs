@@ -3,7 +3,7 @@
 //! becomes visible when it turns out to show something else, such as flight mode.
 use crate::wins::{class, ISLAND};
 use crate::Post;
-use smooth_core::bubble::{brightness, slider};
+use smooth_core::bubble::{brightness, volume_sized};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -151,7 +151,7 @@ fn size(h: HWND) -> (f32, f32) {
 /// Whether a window tells that the volume can go no further. Then nothing has changed that could be heard of.
 pub fn volume_end(h: isize) -> bool {
     let h = crate::util::hwnd(h);
-    VOLUME_ENDS.load(Relaxed) && slider(size(h)) && !about(h)
+    VOLUME_ENDS.load(Relaxed) && volume_sized(size(h)) && !about(h)
 }
 fn about(h: HWND) -> bool {
     if !BRIGHT.load(Relaxed) {
