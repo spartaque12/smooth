@@ -201,6 +201,8 @@ pub struct Bar {
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
+    /// The apps as the user arranged them last, also those that are not pinned or not open.
+    pub places: Vec<String>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
@@ -352,6 +354,7 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             pins: None,
+            places: vec![],
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
@@ -496,6 +499,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        c.bar.places = vec!["b".into(), "a".into()];
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));

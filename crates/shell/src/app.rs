@@ -1452,9 +1452,11 @@ impl App {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
             smooth_core::tasks::pins_first(&mut st.order, &pins);
+            // Those with a place of their own go back to it below.
+            st.order.retain(|id| !st.cfg.bar.places.contains(id));
             self.pins_were.clone_from(&pins);
         }
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &st.cfg.bar.places, &pairs, &st.cfg.bar.hidden_apps);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));

@@ -95,7 +95,9 @@ impl App {
                 if !v.contains(&id) {
                     v.push(id);
                 }
-                self.set(|c| c.bar.pins = Some(v));
+                // An open app stays where it is, also after a restart.
+                let places = smooth_core::tasks::remember(&self.st.cfg.bar.places, &self.st.order);
+                self.set(|c| (c.bar.pins, c.bar.places) = (Some(v), places));
             }
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();

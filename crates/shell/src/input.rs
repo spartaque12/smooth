@@ -619,9 +619,14 @@ impl App {
         }
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
-        if pins != self.st.pins() {
-            self.set(|c| c.bar.pins = Some(pins));
-        }
+        let places = smooth_core::tasks::remember(&self.st.cfg.bar.places, &self.st.order);
+        let moved = pins != self.st.pins();
+        self.set(|c| {
+            c.bar.places = places;
+            if moved {
+                c.bar.pins = Some(pins);
+            }
+        });
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));
