@@ -234,6 +234,14 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::BATTERY[i.min(10)]
     }
 }
+/// Green with a charger, red when nearly empty without one.
+fn battery_color(b: &smooth_platform::power::Battery, c: &Palette) -> Color {
+    match b.plugged {
+        true => c.good,
+        false if b.percent <= 10 => c.bad,
+        false => c.text,
+    }
+}
 
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
@@ -310,7 +318,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 if let Some(b) = &st.battery {
                     f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                    f.icon(battery_glyph(b), 17.0, battery_color(b, &c));
                     f.gap(3.0);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
@@ -795,6 +803,17 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_battery_with_a_charger_is_green() {
+        use super::*;
+        for dark in [true, false] {
+            let c = Palette::new(dark, Color::WHITE, 0.6);
+            let of = |percent, plugged| battery_color(&smooth_platform::power::Battery { percent, charging: plugged, plugged, saver: false, minutes: None }, &c);
+            assert!(of(31, true) == c.good && of(5, true) == c.good && of(100, true) == c.good);
+            assert!(of(31, false) == c.text && of(10, false) == c.bad);
+        }
+    }
+
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;
