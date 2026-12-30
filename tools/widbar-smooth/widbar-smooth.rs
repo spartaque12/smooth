@@ -181,6 +181,8 @@ unsafe fn slide(h: H, corner: H, widget: H, wide: i32, high: i32, home: i32) {
     if opened || was != Some((x, wide)) { clip(x as i32, x as i32 + wide); }
     AT.set(Some((x, wide)));
 }
+/// Lets every click through to the bar below, which this window covers from end to end.
+unsafe fn no_clicks(h: H) { SetWindowRgn(h, CreateRectRgn(0, 0, 0, 0), 1); }
 unsafe fn tick(h: H) {
     listen();
     let screen = Rect { l: 0, t: 0, r: GetSystemMetrics(0), b: GetSystemMetrics(1) };
@@ -218,7 +220,11 @@ unsafe fn tick(h: H) {
             SetPropW(corner, w("width").as_ptr(), width);
             PostMessageW(FindWindowW(w("SmoothShellHost").as_ptr(), null()), 0, 0, 0); // WM_NULL: have a look
         }
-        if there { slide(h, corner, widget, wide, high, whole.r - px(8) - wide); }
+        if there {
+            slide(h, corner, widget, wide, high, whole.r - px(8) - wide);
+        } else if AT.take().is_some() {
+            no_clicks(h); // the widget is gone, and so is the reason to catch any
+        }
     }
     SetTimer(h, 1, 100, null_mut());
     if show {
@@ -295,6 +301,7 @@ fn main() { unsafe {
     // NOREDIRECTIONBITMAP | TOPMOST | TOOLWINDOW | NOACTIVATE; POPUP | CLIPCHILDREN
     let h = CreateWindowExW(0x0820_0088, name.as_ptr(), null(), 0x8200_0000, 0, 0, 1, 1, null_mut(), null_mut(), inst, null_mut());
     if h.is_null() { return; }
+    no_clicks(h); // until there is a widget
     // WidBar takes everything left of this one as free, and guesses badly without it.
     let tray = w("TrayNotifyWnd");
     RegisterClassW(&Class { name: tray.as_ptr(), ..c });
