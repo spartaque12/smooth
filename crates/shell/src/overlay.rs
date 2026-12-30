@@ -37,6 +37,9 @@ fn buttons(edge: Edge, scale: f32, whole: i32) -> i32 {
     ((if edge.upright() { BUTTONS_HIGH } else { BUTTONS } * scale).round() as i32).min(whole)
 }
 
+/// Longer than islands take to arrive, even at the slowest speed.
+const SETTLED: Duration = Duration::from_secs(2);
+
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
@@ -276,6 +279,8 @@ pub struct Overlay {
     /// What a tray icon has opened, while this is to stay below it.
     guest: isize,
     hide_at: Option<Instant>,
+    /// When the islands that came back have long arrived.
+    settle_at: Option<Instant>,
     /// The showing window is gone from the screen.
     out: bool,
 }
@@ -358,6 +363,7 @@ impl Overlay {
             spared: 0,
             guest: 0,
             hide_at: None,
+            settle_at: None,
             out: false,
         };
         if !covered {
@@ -724,6 +730,7 @@ impl Overlay {
         self.feel(st)?;
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+            self.settle_at = Some(Instant::now() + SETTLED);
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -957,8 +964,9 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now());
         }
     }
-    /// After the screen was off: nothing may be left halfway.
-    pub fn settle(&self) {
+    /// After the screen was off or has changed: nothing may be left halfway.
+    pub fn settle(&mut self) {
+        self.settle_at = Some(Instant::now() + SETTLED);
         for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten()) {
             let _ = s.glass.settle();
         }
@@ -1255,6 +1263,7 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        self.settle_at = Some(Instant::now() + SETTLED);
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
@@ -1491,6 +1500,16 @@ impl Overlay {
             win::visible(self.show, false);
         }
         soon(self.hide_at);
+        if self.settle_at.is_some_and(|t| now >= t) {
+            self.settle_at = None;
+            for (_, c) in self.carriers.iter().filter(|c| self.side.shows(c.0)) {
+                let _ = c.settle();
+            }
+            for (_, s) in &self.bar {
+                let _ = s.page.settle();
+            }
+        }
+        soon(self.settle_at);
         soon(self.fit(now));
         next
     }
