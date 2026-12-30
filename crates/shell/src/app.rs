@@ -855,7 +855,8 @@ impl App {
             self.after(Tick::Second, 1000);
         }
         let light = self.tells_brightness();
-        smooth_platform::indicator::replace(light, || self.link.post(Msg::Brightness));
+        let loud = keys::VOLUME.load(Relaxed) && self.visible && !self.game && !self.screens.is_empty();
+        smooth_platform::indicator::replace(light, loud, || self.link.post(Msg::Brightness));
         // When does what the pill shows run out?
         let now = Instant::now();
         let st = &self.st;
@@ -1700,7 +1701,7 @@ impl App {
             }
             Msg::Windows(wins::Change::Bubble(h)) => {
                 self.bubble.0 = h;
-                if self.bubble.1.window(Instant::now()) {
+                if self.bubble.1.window(Instant::now()) || smooth_platform::indicator::volume_end(h) {
                     self.instead_of_bubble();
                 }
             }

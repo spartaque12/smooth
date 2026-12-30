@@ -453,11 +453,11 @@ pub fn device_color(percent: u8, c: &Palette) -> Color {
     }
 }
 
-/// The symbols that open the quick settings, from left to right.
 /// EarTrumpet replaces the volume controls: the speaker is a button of its own then. Which tray icon it is.
 fn mixer(st: &State) -> Option<usize> {
     st.tray.iter().position(|i| i.pin_key.starts_with("app:eartrumpet:") || i.tip.starts_with("EarTrumpet")).filter(|_| st.cfg.status.shows(Symbol::Sound))
 }
+/// The symbols that open the quick settings, from left to right.
 fn symbols(st: &State) -> Vec<Symbol> {
     let all = [
         (Symbol::Microphone, !st.in_use.microphone.is_empty()),
@@ -650,7 +650,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.tip = tip;
                 }
             };
-            let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| button(f, label, detail, tip, (act, Act::Open(What::Menu(Menu::Bar))), draw);
+            let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+                button(f, label, detail, tip, (act, Act::Open(What::Menu(Menu::Bar))), draw)
+            };
             if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);

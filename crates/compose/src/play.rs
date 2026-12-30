@@ -1,6 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, fade_late, go_v3, go_v3_at, put, put_v3, scale, span, ui_color, vec3, Glass};
+use crate::glass::{fade, fade_late, go, go_v3, go_v3_at, put, put_v3, scale, span, ui_color, vec3, Glass};
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;

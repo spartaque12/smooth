@@ -36,14 +36,18 @@ impl Bubble {
     }
 }
 
+/// Whether a window of that size at 100 % scaling has a slider in it and nothing else: the volume or the brightness.
+pub fn slider((w, h): (f32, f32)) -> bool {
+    (160.0..=220.0).contains(&w) && (55.0..=67.0).contains(&h)
+}
+
 /// Whether the window that has just opened, and that nobody can see yet, is about the brightness, so that the pill says it. A
 /// brightness that changes by itself has no window. `told`: how long ago it has changed, `taken`: how long ago the pill last
 /// said so, `ends`: it can go no further. `size` is that of the window at 100 % scaling.
 pub fn brightness(told: Option<Duration>, taken: Option<Duration>, ends: bool, size: (f32, f32)) -> bool {
     let within = |t: Option<Duration>, d| t.is_some_and(|t| t <= d);
     // With a slider and nothing else. Of a key at one of the two ends nothing is heard, but the window is there.
-    let slider = (160.0..=220.0).contains(&size.0) && (55.0..=67.0).contains(&size.1);
-    within(told, TOGETHER) || slider && (ends || within(taken, GOES_ON))
+    within(told, TOGETHER) || slider(size) && (ends || within(taken, GOES_ON))
 }
 
 #[cfg(test)]
