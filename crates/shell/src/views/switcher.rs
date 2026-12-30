@@ -6,6 +6,8 @@ use smooth_core::rect;
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
+/// Narrower tiles have no room for a button beside the title.
+const BUTTON_FROM: f32 = 130.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
@@ -54,6 +56,7 @@ pub fn draw(ui: &mut Ui) {
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
+    let mut buttons = vec![];
     for (i, hwnd) in st.switch.iter().enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
@@ -69,6 +72,9 @@ pub fn draw(ui: &mut Ui) {
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
+        if w >= BUTTON_FROM {
+            buttons.push((t.cut_right(22.0), win));
+        }
         if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
@@ -80,6 +86,10 @@ pub fn draw(ui: &mut Ui) {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         }
         ui.out.thumbs.push((*hwnd, shot));
+    }
+    // After all windows: the arrow keys count on the first spots being those.
+    for (r, win) in buttons {
+        ui.icon_button(r, g::CLOSE, &format!("{} {}", tr("Close"), win.title), Act::CloseWindow(win.hwnd));
     }
 }
 
@@ -100,17 +110,19 @@ mod tests {
         }
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let (w, h) = size(&st, ctx);
-        let mut shown = vec![];
+        let (mut shown, mut spots) = (vec![], vec![]);
         let gfx = smooth_compose::Gfx::new().unwrap();
         gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
             p.inner(rect(0.0, 0.0, w, h), |p| {
                 let mut ui = Ui::new(p, &st, ctx);
                 draw(&mut ui);
                 shown = ui.out.thumbs.iter().map(|t| t.0).collect();
+                spots = ui.out.spots.iter().map(|s| (matches!(s.act, Act::CloseWindow(_)), if let Act::Window(h) | Act::CloseWindow(h) = s.act { h } else { 0 })).collect();
             })
         })
         .unwrap();
         assert_eq!(shown, [1, 2]);
+        assert_eq!(spots, [(false, 1), (false, 2), (true, 1), (true, 2)], "the windows first, then a button to close each");
     }
 
     #[test]
