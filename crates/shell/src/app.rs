@@ -2364,8 +2364,9 @@ impl App {
         }
         smooth_core::tasks::put(&mut st.order, &ids, after);
         let pins = st.order.iter().filter(|o| ids.contains(o) || st.pins().contains(o)).cloned().collect();
+        let places = smooth_core::tasks::remember(&st.cfg.bar.places, &st.order);
         self.set(|c| {
-            c.bar.pins = Some(pins);
+            (c.bar.pins, c.bar.places) = (Some(pins), places);
             c.bar.hidden_apps.retain(|h| !ids.contains(h));
         });
     }
@@ -2417,9 +2418,11 @@ impl App {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
             smooth_core::tasks::pins_first(&mut st.order, &pins);
+            // Those with a place of their own go back to it below.
+            st.order.retain(|id| !st.cfg.bar.places.contains(id));
             self.pins_were.clone_from(&pins);
         }
-        let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &st.cfg.bar.places, &pairs, &st.cfg.bar.hidden_apps);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
                 st.closed.retain(|c| *c != t.id);

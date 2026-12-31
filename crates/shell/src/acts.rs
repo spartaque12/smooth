@@ -188,8 +188,10 @@ impl App {
                     v.push(id.clone());
                 }
                 let profile = self.st.profile(&id).cloned();
+                // An open app stays where it is, also after a restart.
+                let places = smooth_core::tasks::remember(&self.st.cfg.bar.places, &self.st.order);
                 self.set(|c| {
-                    c.bar.pins = Some(v);
+                    (c.bar.pins, c.bar.places) = (Some(v), places);
                     c.bar.hidden_apps.retain(|h| *h != id);
                     c.bar.profiles.extend(profile.map(|p| (id, p)));
                 });

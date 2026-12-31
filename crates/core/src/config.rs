@@ -538,6 +538,8 @@ pub struct Bar {
     pub card: String,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
+    /// The apps as the user arranged them last, also those that are not pinned or not open.
+    pub places: Vec<String>,
     pub hidden_apps: Vec<String>,
     /// Apps whose windows are shown even if they ask to be left out.
     pub always_show: Vec<String>,
@@ -1173,6 +1175,7 @@ impl Default for Bar {
             gpu: GpuShows::Load,
             card: String::new(),
             pins: None,
+            places: vec![],
             hidden_apps: vec![],
             always_show: vec![],
             icons: BTreeMap::new(),
@@ -1628,6 +1631,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        c.bar.places = vec!["b".into(), "a".into()];
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);

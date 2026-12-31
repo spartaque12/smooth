@@ -422,12 +422,12 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
 
 /// What stands out about a battery. `rest` is for one that is simply there.
 pub fn battery_color(b: &smooth_platform::power::Battery, c: &Palette, rest: Color) -> Color {
-    if b.percent <= 10 && !b.plugged {
+    if b.plugged {
+        c.good
+    } else if b.percent <= 10 {
         c.bad
     } else if b.saver {
         c.warn
-    } else if b.charging {
-        c.good
     } else {
         rest
     }
@@ -1931,7 +1931,7 @@ mod tests {
         };
         assert_eq!(look(48, false, false, false), (g::BATTERY[5], c.text));
         assert_eq!(look(62, true, true, false), (g::CHARGING[6], c.good));
-        assert_eq!(look(100, false, true, false), (g::CHARGING[10], c.text), "full and plugged in all day is no news");
+        assert_eq!(look(100, false, true, false), (g::CHARGING[10], c.good), "with a charger, also when it is full");
         assert_eq!(look(18, false, false, true), (g::SAVER[2], c.warn));
         assert_eq!(look(8, false, false, true), (g::SAVER[1], c.bad), "nearly empty counts for more");
     }
