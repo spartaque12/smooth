@@ -1,6 +1,6 @@
-//! The little window in which Windows shows how bright the screen is, and how loud a headset made it. Such keys never reach a program, so it
-//! cannot be kept from opening, and once it is open it has been seen. So it is kept transparent, and only
-//! becomes visible when it turns out to show something else, such as flight mode.
+//! The little window in which Windows shows how bright the screen is, and how loud a headset made it. Such keys never
+//! reach a program, so it cannot be kept from opening, and once it is open it has been seen. So it is kept transparent,
+//! and only becomes visible when it turns out to show something else, such as flight mode.
 use crate::wins::{class, ISLAND};
 use crate::Post;
 use smooth_core::bubble::{brightness, volume_sized};
@@ -148,10 +148,10 @@ fn size(h: HWND) -> (f32, f32) {
     };
     ((r.right - r.left) as f32 / k, (r.bottom - r.top) as f32 / k)
 }
-/// Whether a window tells that the volume can go no further. Then nothing has changed that could be heard of.
+/// Whether a window tells that the volume can go no further. Then nothing has changed that could be heard of. Where the pill
+/// says the brightness too, such a window may as well be about that, so there it is left alone.
 pub fn volume_end(h: isize) -> bool {
-    let h = crate::util::hwnd(h);
-    VOLUME_ENDS.load(Relaxed) && volume_sized(size(h)) && !about(h)
+    !BRIGHT.load(Relaxed) && VOLUME_ENDS.load(Relaxed) && volume_sized(size(crate::util::hwnd(h)))
 }
 fn about(h: HWND) -> bool {
     if !BRIGHT.load(Relaxed) {
